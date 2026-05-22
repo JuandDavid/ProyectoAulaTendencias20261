@@ -1,9 +1,19 @@
 from rest_framework import viewsets, permissions
 from rest_framework.exceptions import PermissionDenied
-from .models import Task, Tag, Comment
-from .serializers import TaskSerializer, TagSerializer, CommentSerializer
+
+from .models import Task, Tag, Comment, TaskHistory
+from .serializers import (
+    TaskSerializer,
+    TagSerializer,
+    CommentSerializer,
+    TaskHistorySerializer,
+)
 from projects.models import ProjectMembership
-from projects.permissions import IsProjectMember, IsProjectEditorOrOwner, IsCommentAuthorOrAdmin
+from projects.permissions import (
+    IsProjectMember,
+    IsProjectEditorOrOwner,
+    IsCommentAuthorOrAdmin,
+)
 
 
 class TagViewSet(viewsets.ModelViewSet):
@@ -19,50 +29,143 @@ class TagViewSet(viewsets.ModelViewSet):
 
 class TaskViewSet(viewsets.ModelViewSet):
     serializer_class = TaskSerializer
-    permission_classes = [permissions.IsAuthenticated, IsProjectMember, IsProjectEditorOrOwner]
-    filterset_fields = ['project', 'status', 'priority', 'assigned_to', 'is_active', 'tags__name']
+    permission_classes = [
+        permissions.IsAuthenticated,
+        IsProjectMember,
+        IsProjectEditorOrOwner,
+    ]
+    filterset_fields = [
+        'project',
+        'status',
+        'priority',
+        'assigned_to',
+        'is_active',
+        'tags__name',
+    ]
     search_fields = ['title', 'description', 'tags__name']
     ordering_fields = ['created_at', 'due_date', 'priority', 'status']
 
     def get_queryset(self):
         user = self.request.user
+
         if user.is_admin:
             return Task.objects.all()
+
         member_projects = ProjectMembership.objects.filter(
             user=user
         ).values_list('project_id', flat=True)
+
         return Task.objects.filter(project__in=member_projects)
+
+    def perform_update(self, serializer):
+        old_task = self.get_object()
+
+        old_values = {
+            'status': old_task.status,
+            'priority': old_task.priority,
+            'assigned_to': (
+                str(old_task.assigned_to_id)
+                if old_task.assigned_to_id
+                else None
+            ),
+        }
+
+        updated_task = serializer.save()
+
+        new_values = {
+            'status': updated_task.status,
+            'priority': updated_task.priority,
+            'assigned_to': (
+                str(updated_task.assigned_to_id)
+                if updated_task.assigned_to_id
+                else None
+            ),
+        }
+
+        fields_to_track = {
+            'status': 'Estado',
+            'priority': 'Prioridad',
+            'assigned_to': 'Asignado a',
+        }
+
+        for field, label in fields_to_track.items():
+            if old_values[field] != new_values[field]:
+                TaskHistory.objects.create(
+                    task=updated_task,
+                    field_changed=label,
+                    old_value=old_values[field],
+                    new_value=new_values[field],
+                    changed_by=self.request.user,
+                )
 
 
 class CommentViewSet(viewsets.ModelViewSet):
     serializer_class = CommentSerializer
-    permission_classes = [permissions.IsAuthenticated, IsCommentAuthorOrAdmin]
+    permission_classes = [
+        permissions.IsAuthenticated,
+        IsCommentAuthorOrAdmin,
+    ]
 
     def get_queryset(self):
         user = self.request.user
         task_id = self.request.query_params.get('task')
+
         if user.is_admin:
             qs = Comment.objects.all()
         else:
             member_projects = ProjectMembership.objects.filter(
                 user=user
             ).values_list('project_id', flat=True)
-            qs = Comment.objects.filter(task__project__in=member_projects)
+
+            qs = Comment.objects.filter(
+                task__project__in=member_projects
+            )
+
         if task_id:
             qs = qs.filter(task_id=task_id)
+
         return qs
 
     def perform_create(self, serializer):
         task_id = self.request.data.get('task')
+
         try:
             task = Task.objects.get(pk=task_id)
         except Task.DoesNotExist:
             raise PermissionDenied("La tarea no existe.")
+
         if not self.request.user.is_admin:
             is_member = ProjectMembership.objects.filter(
                 user=self.request.user,
-                project=task.project
+                project=task.project,
             ).exists()
+
             if not is_member:
                 raise PermissionDenied("No eres miembro de este proyecto.")
+
         serializer.save(author=self.request.user)
+
+
+class TaskHistoryViewSet(viewsets.ReadOnlyModelViewSet):
+    serializer_class = TaskHistorySerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        user = self.request.user
+        task_id = self.request.query_params.get('task')
+
+        if user.is_admin:
+            qs = TaskHistory.objects.all()
+        else:
+            member_projects = ProjectMembership.objects.filter(
+                user=user
+            ).values_list('project_id', flat=True)
+
+            qs = TaskHistory.objects.filter(
+                task__project__in=member_projects
+            )
+
+        if task_id:
+            qs = qs.filter(task_id=task_id)
+
+        return qs

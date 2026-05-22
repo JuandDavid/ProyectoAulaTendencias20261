@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from .models import Task, Tag, Comment
+from .models import Task, Tag, Comment, TaskHistory
 from projects.serializers import ProjectSerializer
 from users.serializers import UserSerializer
 
@@ -75,3 +75,28 @@ class CommentSerializer(serializers.ModelSerializer):
         model = Comment
         fields = ['id', 'task', 'author', 'author_username', 'content', 'created_at', 'updated_at']
         read_only_fields = ['id', 'author', 'created_at', 'updated_at']
+        
+class TaskHistorySerializer(serializers.ModelSerializer):
+    changed_by_username = serializers.CharField(
+        source='changed_by.username',
+        read_only=True
+    )
+
+    class Meta:
+        model = TaskHistory
+        fields = [
+            'id',
+            'task',
+            'field_changed',
+            'old_value',
+            'new_value',
+            'changed_by',
+            'changed_by_username',
+            'changed_at',
+        ]
+        read_only_fields = [
+            'id',
+            'changed_by',
+            'changed_by_username',
+            'changed_at',
+        ]

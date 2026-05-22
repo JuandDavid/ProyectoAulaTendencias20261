@@ -122,3 +122,47 @@ class Comment(models.Model):
 
     def __str__(self):
         return f"Comentario de {self.author} en {self.task}"
+    
+class TaskHistory(models.Model):
+    task = models.ForeignKey(
+        Task,
+        on_delete=models.CASCADE,
+        related_name='history',
+        verbose_name='Tarea'
+    )
+    field_changed = models.CharField(
+        max_length=50,
+        verbose_name='Campo modificado'
+    )
+    old_value = models.CharField(
+        max_length=255,
+        null=True,
+        blank=True,
+        verbose_name='Valor anterior'
+    )
+    new_value = models.CharField(
+        max_length=255,
+        null=True,
+        blank=True,
+        verbose_name='Valor nuevo'
+    )
+    changed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='task_changes',
+        verbose_name='Modificado por'
+    )
+    changed_at = models.DateTimeField(
+        auto_now_add=True,
+        verbose_name='Fecha del cambio'
+    )
+
+    class Meta:
+        verbose_name = 'Historial de tarea'
+        verbose_name_plural = 'Historiales de tareas'
+        ordering = ['-changed_at']
+
+    def __str__(self):
+        return f"{self.task.title} - {self.field_changed}"
